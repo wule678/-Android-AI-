@@ -23,8 +23,22 @@ static EdgeFace* g_edgeface = 0;
 static MiniFASNet* g_minifasnet = 0;
 static FaceStore g_facestore;
 static ncnn::Mutex g_lock;
+static std::string g_store_path;   // 人脸库持久化文件路径（空则不持久化）
 
 extern "C" {
+
+// public static native void setStorePath(String path);
+JNIEXPORT void JNICALL Java_com_tencent_scrfdncnn_NativeInference_setStorePath(JNIEnv* env, jclass thiz, jstring path)
+{
+    const char* cpath = env->GetStringUTFChars(path, 0);
+    g_store_path = cpath ? cpath : "";
+    env->ReleaseStringUTFChars(path, cpath);
+
+    // 设置路径后立即尝试加载已保存的人脸库
+    ncnn::MutexLockGuard g(g_lock);
+    if (!g_store_path.empty())
+        g_facestore.load(g_store_path);
+}
 
 // public static native boolean loadModels(AssetManager mgr, int cpugpu);
 JNIEXPORT jboolean JNICALL Java_com_tencent_scrfdncnn_NativeInference_loadModels(JNIEnv* env, jclass thiz, jobject assetManager, jint cpugpu)
@@ -103,8 +117,14 @@ JNIEXPORT jboolean JNICALL Java_com_tencent_scrfdncnn_NativeInference_registerFa
     std::vector<float> f(feat, feat + len);
     env->ReleaseFloatArrayElements(feature, feat, JNI_ABORT);
 
-    ncnn::MutexLockGuard g(g_lock);
-    return g_facestore.register_face(sname, f) ? JNI_TRUE : JNI_FALSE;
+    bool ok = false;
+    {
+        ncnn::MutexLockGuard g(g_lock);
+        ok = g_facestore.register_face(sname, f);
+        if (ok && !g_store_path.empty())
+            g_facestore.save(g_store_path);
+    }
+    return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 // public static native String recognizeFace(float[] feature, float threshold);
@@ -131,15 +151,25 @@ JNIEXPORT jboolean JNICALL Java_com_tencent_scrfdncnn_NativeInference_deleteFace
     std::string sname(cname);
     env->ReleaseStringUTFChars(name, cname);
 
-    ncnn::MutexLockGuard g(g_lock);
-    return g_facestore.remove(sname) ? JNI_TRUE : JNI_FALSE;
+    bool ok = false;
+    {
+        ncnn::MutexLockGuard g(g_lock);
+        ok = g_facestore.remove(sname);
+        if (ok && !g_store_path.empty())
+            g_facestore.save(g_store_path);
+    }
+    return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 // public static native void clearFaces();
 JNIEXPORT void JNICALL Java_com_tencent_scrfdncnn_NativeInference_clearFaces(JNIEnv* env, jclass thiz)
 {
-    ncnn::MutexLockGuard g(g_lock);
-    g_facestore.clear();
+    {
+        ncnn::MutexLockGuard g(g_lock);
+        g_facestore.clear();
+        if (!g_store_path.empty())
+            g_facestore.save(g_store_path);
+    }
 }
 
 } // extern "C"

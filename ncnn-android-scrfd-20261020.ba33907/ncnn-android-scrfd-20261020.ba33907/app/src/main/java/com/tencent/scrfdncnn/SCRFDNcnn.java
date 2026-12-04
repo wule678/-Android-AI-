@@ -33,6 +33,7 @@ public class SCRFDNcnn
     public native String getRecogResult();
     public native byte[][] getPendingFaceData();
     public native void setRecogResult(String name, float liveness);
+    public native byte[] alignFaceFromImage(byte[] rgb, int width, int height);
 
     static {
         System.loadLibrary("scrfdncnn");

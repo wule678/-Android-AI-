@@ -36,6 +36,10 @@ public:
 
     size_t size() const { return entries_.size(); }
 
+    // 持久化：保存到文件 / 从文件加载（用于关闭应用后仍保留已注册人脸）
+    bool save(const std::string& path) const;
+    bool load(const std::string& path);
+
 private:
     std::vector<Entry> entries_;
 };

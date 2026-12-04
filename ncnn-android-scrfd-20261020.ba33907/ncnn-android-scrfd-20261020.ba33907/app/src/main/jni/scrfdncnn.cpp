@@ -671,4 +671,42 @@ JNIEXPORT void JNICALL Java_com_tencent_scrfdncnn_SCRFDNcnn_setRecogResult(JNIEn
         g_last_similarity = 0.f;
 }
 
+// public native byte[] alignFaceFromImage(byte[] rgb, int width, int height);
+// 检测图片里的人脸 + 对齐，返回 112x112x3 RGB 对齐图 byte[]，无脸返回 null
+JNIEXPORT jbyteArray JNICALL Java_com_tencent_scrfdncnn_SCRFDNcnn_alignFaceFromImage(JNIEnv* env, jobject thiz, jbyteArray rgb, jint width, jint height)
+{
+    jbyte* data = env->GetByteArrayElements(rgb, 0);
+    cv::Mat img(height, width, CV_8UC3, (unsigned char*)data);
+    cv::Mat imgCopy = img.clone();
+    env->ReleaseByteArrayElements(rgb, data, JNI_ABORT);
+
+    std::vector<FaceObject> faces;
+    {
+        ncnn::MutexLockGuard g(lock);
+        if (!g_scrfd)
+            return 0;
+        g_scrfd->detect(imgCopy, faces);
+    }
+    if (faces.empty())
+        return 0;
+
+    int best = 0;
+    float best_area = -1.f;
+    for (size_t i = 0; i < faces.size(); i++)
+    {
+        float a = faces[i].rect.area();
+        if (a > best_area) { best_area = a; best = (int)i; }
+    }
+
+    cv::Mat aligned;
+    if (align_face_5pts(imgCopy, faces[best].landmark, aligned, 112) != 0)
+        return 0;
+    if (!aligned.isContinuous())
+        aligned = aligned.clone();
+
+    jbyteArray result = env->NewByteArray(112 * 112 * 3);
+    env->SetByteArrayRegion(result, 0, 112 * 112 * 3, (const jbyte*)aligned.data);
+    return result;
+}
+
 }

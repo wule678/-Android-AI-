@@ -23,7 +23,10 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.PixelFormat;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
@@ -46,6 +49,7 @@ import android.support.v4.content.ContextCompat;
 public class MainActivity extends Activity implements SurfaceHolder.Callback
 {
     public static final int REQUEST_CAMERA = 100;
+    public static final int REQUEST_IMAGE = 200;
 
     private SCRFDNcnn scrfdncnn = new SCRFDNcnn();
     private int facing = 0;
@@ -267,6 +271,17 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback
             }
         });
 
+        Button buttonImportRegister = (Button) findViewById(R.id.buttonImportRegister);
+        buttonImportRegister.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                // 打开系统相册选一张照片
+                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                intent.setType("image/*");
+                startActivityForResult(intent, REQUEST_IMAGE);
+            }
+        });
+
         textInference = (TextView) findViewById(R.id.textInference);
         textResult = (TextView) findViewById(R.id.textResult);
 
@@ -349,6 +364,81 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback
         if (inferenceBound && inferenceConnection != null) {
             unbindService(inferenceConnection);
             inferenceBound = false;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data)
+    {
+        super.onActivityResult(requestCode, resultCode, data);
+
+        if (requestCode == REQUEST_IMAGE && resultCode == RESULT_OK && data != null)
+        {
+            try
+            {
+                Uri uri = data.getData();
+                Bitmap bitmap = BitmapFactory.decodeStream(getContentResolver().openInputStream(uri));
+                if (bitmap == null)
+                {
+                    Toast.makeText(this, "无法读取图片", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+
+                // Bitmap -> RGB byte[]
+                int w = bitmap.getWidth();
+                int h = bitmap.getHeight();
+                int[] pixels = new int[w * h];
+                bitmap.getPixels(pixels, 0, w, 0, 0, w, h);
+                byte[] rgb = new byte[w * h * 3];
+                for (int i = 0; i < w * h; i++)
+                {
+                    int c = pixels[i];
+                    rgb[i * 3] = (byte)((c >> 16) & 0xff);      // R
+                    rgb[i * 3 + 1] = (byte)((c >> 8) & 0xff);    // G
+                    rgb[i * 3 + 2] = (byte)(c & 0xff);           // B
+                }
+
+                // 检测 + 对齐
+                final byte[] aligned = scrfdncnn.alignFaceFromImage(rgb, w, h);
+                if (aligned == null)
+                {
+                    Toast.makeText(this, "未检测到人脸", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+
+                // 输入姓名
+                final EditText input = new EditText(this);
+                input.setHint("输入姓名");
+                new AlertDialog.Builder(this)
+                        .setTitle("从照片注册")
+                        .setView(input)
+                        .setPositiveButton("确定", new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface dialog, int which) {
+                                String name = input.getText().toString().trim();
+                                if (name.isEmpty())
+                                {
+                                    Toast.makeText(MainActivity.this, "姓名不能为空", Toast.LENGTH_SHORT).show();
+                                    return;
+                                }
+                                try {
+                                    if (inferenceService != null) {
+                                        float[] feature = inferenceService.extractFeature(aligned, 112, 112);
+                                        boolean ok = inferenceService.registerFace(name, feature);
+                                        Toast.makeText(MainActivity.this, ok ? ("已注册: " + name) : "注册失败（姓名重复）", Toast.LENGTH_SHORT).show();
+                                    }
+                                } catch (Exception e) {
+                                    Toast.makeText(MainActivity.this, "注册失败", Toast.LENGTH_SHORT).show();
+                                }
+                            }
+                        })
+                        .setNegativeButton("取消", null)
+                        .show();
+            }
+            catch (Exception e)
+            {
+                Toast.makeText(this, "读取图片失败", Toast.LENGTH_SHORT).show();
+            }
         }
     }
 }

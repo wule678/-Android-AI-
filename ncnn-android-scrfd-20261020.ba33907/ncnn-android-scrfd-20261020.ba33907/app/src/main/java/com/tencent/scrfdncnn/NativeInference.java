@@ -6,6 +6,7 @@ import android.content.res.AssetManager;
 // 与摄像头无关，只负责 EdgeFace / MiniFASNet / 人脸库。
 public class NativeInference
 {
+    public static native void setStorePath(String path);
     public static native boolean loadModels(AssetManager mgr, int cpugpu);
     public static native float[] extractFeature(byte[] aligned, int width, int height);
     public static native float detectLiveness(byte[] rgb, int width, int height);

@@ -3,6 +3,7 @@
 #include "facestore.h"
 
 #include <math.h>
+#include <stdio.h>
 
 #include <algorithm>
 
@@ -84,4 +85,64 @@ std::vector<std::string> FaceStore::list() const
     for (size_t i = 0; i < entries_.size(); i++)
         names.push_back(entries_[i].name);
     return names;
+}
+
+bool FaceStore::save(const std::string& path) const
+{
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f)
+        return false;
+
+    int n = (int)entries_.size();
+    fwrite(&n, sizeof(int), 1, f);
+    for (size_t i = 0; i < entries_.size(); i++)
+    {
+        int name_len = (int)entries_[i].name.size();
+        fwrite(&name_len, sizeof(int), 1, f);
+        fwrite(entries_[i].name.data(), 1, name_len, f);
+
+        int dim = (int)entries_[i].feature.size();
+        fwrite(&dim, sizeof(int), 1, f);
+        fwrite(entries_[i].feature.data(), sizeof(float), dim, f);
+    }
+    fclose(f);
+    return true;
+}
+
+bool FaceStore::load(const std::string& path)
+{
+    entries_.clear();
+
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f)
+        return false;
+
+    int n = 0;
+    if (fread(&n, sizeof(int), 1, f) != 1)
+    {
+        fclose(f);
+        return false;
+    }
+
+    for (int i = 0; i < n; i++)
+    {
+        int name_len = 0;
+        if (fread(&name_len, sizeof(int), 1, f) != 1)
+            break;
+        std::string name(name_len, 0);
+        if (name_len > 0)
+            fread(&name[0], 1, name_len, f);
+
+        int dim = 0;
+        if (fread(&dim, sizeof(int), 1, f) != 1)
+            break;
+        Entry e;
+        e.name = name;
+        e.feature.resize(dim);
+        if (dim > 0)
+            fread(e.feature.data(), sizeof(float), dim, f);
+        entries_.push_back(e);
+    }
+    fclose(f);
+    return true;
 }

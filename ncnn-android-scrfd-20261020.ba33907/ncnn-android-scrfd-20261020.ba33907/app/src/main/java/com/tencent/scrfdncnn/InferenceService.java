@@ -100,6 +100,9 @@ public class InferenceService extends Service
     {
         super.onCreate();
         Log.i(TAG, "onCreate pid=" + Process.myPid());
+        // 人脸库持久化：存在应用私有目录，关闭应用后仍保留
+        String storePath = getFilesDir().getAbsolutePath() + "/facestore.dat";
+        NativeInference.setStorePath(storePath);
         // 启动即加载模型（失败不影响服务存活，接口会返回错误）
         boolean ok = NativeInference.loadModels(getAssets(), 0);
         Log.i(TAG, "loadModels=" + ok);
